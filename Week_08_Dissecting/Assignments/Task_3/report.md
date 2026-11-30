@@ -1,0 +1,1 @@
+I created AGENTS.md (which is located in top folder where it was created) by running /init command.

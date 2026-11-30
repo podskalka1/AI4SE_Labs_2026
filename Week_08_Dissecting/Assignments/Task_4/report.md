@@ -1,0 +1,2 @@
+I use Codex extension for VSC and Codex Desktop App. Neither supports profiles (or **saved assistant configuration** as they seem to be called in the context of Codex). Similar customization is available through model and reasoning settings, project instructions in AGENTS.md, and reusable skills.
+The profile created in the screenshot is usable only with Codex CLI.
