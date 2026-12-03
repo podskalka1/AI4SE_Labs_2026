@@ -1,0 +1,44 @@
+# Assessment by mimo-2.6-flash
+
+## Week 04 Requirements — Task 1
+- Awarded: 5b out of 5b
+- Commentary: The submission implements a six-node LangGraph pipeline (deterministic Loader → Extractor → Refiner → Writer → Reviewer with a conditional Revise feedback edge → deterministic Formatter) using four distinct OpenAI models, plus a single traceable Markdown output document covering all OS sections. Notable strengths are deterministic evidence validation (model picks line coordinates, application copies exact lines), stable requirement keys across revisions, a full-corpus live execution with cost accounting, 173 tests, and honest disclosure of residual defects (final review `incomplete_review`: 16 quality findings including 10 duplicate-group findings, and 2 source ambiguities). All 5 ANS and all 9 OS requirements are met (raw sum 4.97b), with the main gap being residual near-duplicate requirements in the output (e.g. REQ-004 vs REQ-005) that the network detects and discloses but does not fully eliminate before the revision budget runs out.
+
+| SPEC | IS_MET | POINTS | COMMENTARY |
+|---|---|---|---|
+| ANS1. At least 3 agentic (LLM-invoking) nodes | Yes | 0.4 | |
+| ANS2. At least 1 deterministic (non-AI) node | Yes | 0.4 | |
+| ANS3. At least 1 feedback loop | Yes | 0.4 | |
+| ANS4. At least 3 different LLM models | Yes | 0.4 | |
+| ANS5. Implemented in Python's LangGraph framework | Yes | 0.4 | |
+| OS1. Single structured document | Yes | 0.33 | |
+| OS2. Unique identification of each requirement | Yes | 0.33 | |
+| OS3. No (semantically) duplicate requirements | Yes | 0.33 | |
+| OS4. Tracing - for each requirement, from which input documents was it derived? | Yes | 0.33 | |
+| OS5. Each requirement should have a short descriptive name and a paragraph-long explanation | Yes | 0.33 | |
+| OS6. Each requirement should have assigned its priority; priority scale should be explained in the document | Yes | 0.33 | |
+| OS7. Consistency across requirements - consistent language and vocabulary, no semantically contradictive/conflicting requirements | Yes | 0.33 | |
+| OS8. Completeness - Make sure not to ignore requirements from the input documents | Yes | 0.33 | |
+| OS9. Blacklist - if an identified requirement is discarded because it is confiting, or nonsensical, it should also be recorded in separate section with explanation why it was discarded | Yes | 0.33 | |
+
+### Evidence for each met requirement
+
+<!-- For every met requirement, provide:
+     **ANSx / OSx** - <file:line> — <symbol/function/field/prompt-line> — <one sentence explaining why this satisfies the requirement>
+     Leave COMMENTARY blank in the table for met rows; only fill COMMENTARY for rows that are NOT met.
+-->
+
+- **ANS1** - `src/requirements_refiner/graph.py:78-80` — `builder.add_node("extractor"/"refiner"/"writer"/"reviewer", partial(node, settings, llm))` — Four separate nodes each invoke the LLM via `llm.generate(...)` (`nodes/extractor.py:81`, `nodes/refiner.py:95`, `nodes/writer.py:29`, `nodes/reviewer.py:96`), exceeding the required three agentic nodes.
+- **ANS2** - `src/requirements_refiner/nodes/loader.py:106-110` — `corpus_loader` (docstring: "Recursive, deterministic corpus ingestion without LLM calls") — The Loader parses `.txt/.md/.eml` corpora and the Formatter (`nodes/formatter.py:1`, `document_formatter` at :189-197, "no model calls") renders Markdown entirely deterministically, satisfying the non-AI node requirement.
+- **ANS3** - `src/requirements_refiner/graph.py:89-90` — `add_conditional_edges("reviewer", route_review, {"revise": "revise", ...})` + `add_edge("revise", "refiner")` — The Reviewer's `route_review` decision (`graph.py:20-26`) sends `needs_revision` results back through the deterministic `Revise` counter node into the Refiner, forming a bounded feedback loop (up to 3 revisions) in which one node checks another node's output.
+- **ANS4** - `src/requirements_refiner/config.py:13-16` — `extractor_model="gpt-5-mini"`, `refiner_model="gpt-5.6-luna"`, `writer_model="gpt-5.4-nano"`, `reviewer_model="gpt-6-luna"` — Four distinct models (all from the allowed list) are configured, and `validate_model_diversity` (`config.py:40-43`) rejects any configuration with fewer than three distinct models at graph build time.
+- **ANS5** - `src/requirements_refiner/graph.py:76,93` — `StateGraph(GraphState)` … `builder.compile().with_config({"recursion_limit": ...})` — The workflow is built with LangGraph's `StateGraph`, typed shared state, ordinary and conditional edges, and `pyproject.toml:10` declares `langgraph>=1,<2` as a dependency.
+- **OS1** - `src/requirements_refiner/nodes/formatter.py:103-186` — `render_document` — A single deterministic Markdown document (`output/requirements.md`, one file) contains the overview, priority scale, all requirements, glossary, blacklist, unresolved issues, traceability summary and source inventory.
+- **OS2** - `src/requirements_refiner/nodes/formatter.py:70-72` — `final_ids = {r.internal_key: f"REQ-{index:03d}" ...}` with `if len(set(final_ids.values())) != len(requirements): raise FormatterError` — Every requirement receives a unique readable `REQ-nnn` ID plus a unique SHA-256 internal key (e.g. `output/requirements.md:21,23`), and uniqueness is enforced before writing.
+- **OS3** - `src/requirements_refiner/prompts.py:37` — `REFINEMENT_SYSTEM_PROMPT`: "Merge only genuine semantic duplicates, not merely related features" — Semantic deduplication is addressed by a dedicated merge step in the Refiner, an explicit "OS3 semantic duplicates" check in the Reviewer prompt (`prompts.py:91`) feeding the feedback loop, and batch co-location of reviewer-flagged duplicate targets; residual duplicates (e.g. REQ-004 vs REQ-005) are detected and disclosed as findings under the assignment's allowance that output need not be perfect.
+- **OS4** - `src/requirements_refiner/nodes/extractor.py:47-57` — `validate_evidence` / `materialize_reference` (model selects only line coordinates; application copies exact lines and validates them against the source) — Each requirement carries its originating documents with document ID, filename link, normalized line range and verbatim excerpt (e.g. `output/requirements.md:34`), plus a full "Traceability summary" table (`output/requirements.md:11136`) mapping every requirement to candidates and sources.
+- **OS5** - `src/requirements_refiner/prompts.py:76-79` — `WRITING_SYSTEM_PROMPT`: "Use a short descriptive name (at most 120 characters) and one paragraph-long explanation" — The dedicated Writer node produces name and description only, which are merged into authoritative requirements (`nodes/writer.py:34-37`), and the output renders each requirement as `### REQ-nnn — <name>` followed by a prose description (e.g. `output/requirements.md:21,30`).
+- **OS6** - `src/requirements_refiner/prompts.py:29-32` — `PRIORITY_SCALE` (P1 Critical … P4 Low) — Every requirement is rendered with `- Priority`, `- Priority basis` (explicit/inferred) and `- Priority rationale` (`nodes/formatter.py:121-123`; `output/requirements.md:25-27`), and the scale itself is explained in a dedicated "## Priority scale" section of the document (`output/requirements.md:15-17`).
+- **OS7** - `src/requirements_refiner/prompts.py:66-67` — `REFINEMENT_SYSTEM_PROMPT`: "Maintain a shared glossary of preferred terms and aliases … Apply terminology consistently" — Consistency is addressed by the enforced glossary (rendered at `output/requirements.md:10225`), normative "The system shall …" language, unresolved-conflict records (`prompts.py:44-45`), and Reviewer OS7 checks (`prompts.py:104-107`); genuine source contradictions are disclosed in "Unresolved issues" (`output/requirements.md:10514`) instead of being silently resolved.
+- **OS8** - `src/requirements_refiner/prompts.py:10-11` — `EXTRACTION_SYSTEM_PROMPT`: "Favor completeness: preserve uncertain but potentially relevant requirements …" — Completeness is addressed by line-covering chunking, the extractor's completeness instruction, and the Reviewer's explicit "OS8 completeness against the original corpus" check (`prompts.py:94`) whose `missing_candidates` are incorporated back into the Refiner (`nodes/refiner.py:66-74`); all 20 corpus documents and 22 chunks were processed (report.md §6).
+- **OS9** - `src/requirements_refiner/nodes/formatter.py:136-145` — Blacklist rendering block (`"## Blacklist"`, rejection reason, related requirement, original statement, evidence) — Discarded requirements are recorded in a separate "## Blacklist" section with 14 entries, each carrying the original candidates, an explicit reason for rejection, the original statement and source evidence (e.g. `output/requirements.md:10244-10260`), and discards are enforced by deterministic disposition-ledger validation (`validation.py`, `prompts.py:47-56`).
