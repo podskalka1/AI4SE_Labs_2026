@@ -45,3 +45,19 @@
 | OS7. Consistency across requirements - consistent language and vocabulary, no semantically contradictive/conflicting requirements | Yes | 0.33 | |
 | OS8. Completeness - Make sure not to ignore requirements from the input documents | Yes | 0.33 | |
 | OS9. Blacklist - if an identified requirement is discarded because it is confiting, or nonsensical, it should also be recorded in separate section with explanation why it was discarded | Yes | 0.33 | |
+
+# Week 05 Designing
+- Awarded: 5b out of 5b
+- Commentary: Breakdown below
+
+## Task 1
+- Awarded: 1.5b
+- Commentary: nice that you first drafted a simple comparison, the explored into detail, leading to refined comparison
+
+## Task 2
+- Awarded: 1.5b
+- Commentary: great that you revisited the ADR until satisfaction; the ADR features nice extra parts like the flows and 'Architectural commitments and reliability requirements'; the reasoning behind decision should be explicitly communicated along with the decision; in your case there is at least some info on this in the comparison table; I appreciate that the ADR remains in Proposed status
+
+## Task 3
+- Awarded: 2b
+- Commentary: the skill should enable you to achieve similar results with less effort - less complicated prompts, less/same human interactions, from your report this was achieved; the shortcomings of the output can be ammended by refining the skill; the potential drop of human understanding is a valid concern - any simplification might lead to human's 'deskilling'; the question is whether the task of creating ADR is meant to lead to the ADR or human's understanding - and answer may depend on circumstances; the skill itself looks good, great that you included the Review and Revise section; furthermore, you can also enable quality control gates with runnable code; YAML is a nice touch; the habit of storing completed (complex) tasks/sessions as skills and reusing them can help you create your own personal toolbox you can rely on
