@@ -1,0 +1,358 @@
+{
+  "schema_version": "1.0",
+  "runs": [
+    {
+      "task_id": 3,
+      "method": "hierarchical_agents",
+      "model": null,
+      "started_at": "2026-12-13T21:04:22Z",
+      "repository_revision": "de02cf080e069b16bbdafc4921ba04aac6c95ac9",
+      "measurement_notes": [
+        "No per-call model usage metadata or model inference timings are exposed by this session. Token counts and inference time are null, not estimates. Wall times use UTC system timestamps and include reasoning, tool execution, and persistence overhead.",
+        "Model identifier is not exposed. Revision is the enclosing Git repository HEAD; the supplied dragon-rider directory is a source snapshot. Earlier agent-generation session is excluded. Shared context may remain in subsequent model calls; no attributable token accounting is available.",
+        "The first UTC clock sample was taken after the initial assignment/root-guidance tool call. That initial read is shared preparation, but its complete wall time is unavailable and excluded from the measured preparation interval. The timer begins at that first sample, not at conversation start. Enclosing repository instructions were supplied in the user message and apply throughout; listed guidance paths are relative to dragon-rider."
+      ],
+      "shared_preparation": {
+        "started_at": "2026-12-13T21:04:22Z",
+        "finished_at": "2026-12-13T21:05:24.513692+00:00",
+        "metrics": {
+          "input_tokens": null,
+          "output_tokens": null,
+          "total_tokens": null,
+          "inference_time_seconds": null,
+          "wall_time_seconds": 62.513692,
+          "source": "UTC clock; no model usage API",
+          "scope": "Measured interval from the first UTC clock sample through preparation persistence setup: CSV parsing, measurement discovery, revision lookup and initial web-module locator search. Assignment/root-guidance read happened before that sample and is shared but not fully timed. Earlier agent-generation session excluded."
+        },
+        "guidance_files_used": [
+          "agents.md",
+          "dragon-rider-web/agents.md"
+        ],
+        "limitations": [
+          "Token usage and model inference timing unavailable. Initial assignment and root guidance read preceded the first timestamp, so preparation wall time covers only the subsequent measured interval."
+        ]
+      },
+      "questions": [
+        {
+          "question_id": 1,
+          "question": "<p>I am try to get the DragonRider (<a href=\"http://dragon-rider.org/\" rel=\"nofollow\">dragon-rider.org</a>) web console to work. According to the documentation on the website, I use the following configuration:</p>\r\n\r\n<pre class=\"lang-xml prettyprint-override\"><code>&lt;servlet&gt;\r\n    &lt;servlet-name&gt;dragon-rider-console&lt;/servlet-name&gt;\r\n    &lt;servlet-class&gt;org.dragonrider.web.embedded.HeraldServlet&lt;/servlet-class&gt;\r\n    &lt;init-param&gt;\r\n        &lt;param-name&gt;runeprovider&lt;/param-name&gt;\r\n        &lt;param-value&gt;&lt;path to class&gt;.DragonRoost&lt;/param-value&gt;\r\n    &lt;/init-param&gt;\r\n    &lt;load-on-startup&gt;1&lt;/load-on-startup&gt;\r\n&lt;/servlet&gt;\r\n\r\n&lt;servlet-mapping&gt;\r\n    &lt;servlet-name&gt;dragon-rider-console&lt;/servlet-name&gt;\r\n    &lt;url-pattern&gt;/dragon-rider-console&lt;/url-pattern&gt;\r\n&lt;/servlet-mapping&gt;\r\n\r\n&lt;welcome-file-list&gt;\r\n    &lt;welcome-file&gt;index.jsp&lt;/welcome-file&gt;\r\n&lt;/welcome-file-list&gt;\r\n</code></pre>\r\n\r\n<p>My implementation of <code>RuneProvider</code> is:  </p>\r\n\r\n<pre><code>import org.dragonrider.DragonRider;\r\nimport org.dragonrider.web.RuneProvider;\r\nimport org.springframework.beans.factory.annotation.Autowired;\r\nimport org.springframework.context.annotation.Bean;\r\nimport org.springframework.stereotype.Component;\r\nimport org.springframework.stereotype.Service;\r\n\r\n/**\r\n * Created by itaykl on 17/06/2015.\r\n */\r\n@Component\r\npublic class DragonRoost implements RuneProvider{\r\n\r\n    @Autowired\r\n    private DragonRider dragonrider;\r\n\r\n    public DragonRoost() {\r\n    }\r\n\r\n    @Override\r\n    public DragonRider getDragonRider() {\r\n        return dragonrider;\r\n    }\r\n}\r\n</code></pre>\r\n\r\n<p>My problem is that no matter what I do I cannot get the autowiring of <code>dragon-rider</code> to work. Whenever the <code>HeraldServlet</code> gets to the method call of <code>getDragonRider()</code>, the <code>dragon-rider</code> class member is <code>null</code>.</p>\r\n\r\n<p>I have tried using several other servlets together with the DRAGONRIDER console and tried defining the <code>dragon-rider</code> bean in several ways.</p>\r\n\r\n<p>Currently it is defined as:</p>\r\n\r\n<pre class=\"lang-xml prettyprint-override\"><code>&lt;bean id=\"dragon-rider\" class=\"org.dragonrider.DragonRider\" &gt;&lt;/bean&gt;\r\n</code></pre>\r\n\r\n<p>But nothing seems to work.</p>\r\n\r\n<p>If anyone found a solution to this problem and can share it, I would really appreciate it.</p>\r\n\t",
+          "answer": "Verified cause: HeraldServlet.init loads the configured class with Class.forName and c.newInstance(), then immediately calls getDragonRider() (dragon-rider-web/src/main/java/org/dragonrider/web/embedded/HeraldServlet.java:115-135). This creates a separate Java object outside Spring; @Component does not make that particular object a Spring-managed bean, so its @Autowired field remains null. Changing the DragonRider bean id does not fix that lifecycle mismatch.\n\nPractical solution: let Spring obtain the existing DragonRider bean and supply it to the actual servlet before servlet initialization. HeraldServlet exposes setDragonRider (same file:389-396), and init skips reflective provider creation when that field is already set (115,136-138). For example, in Spring Boot with servlet registration support:\n\n@Bean\npublic ServletRegistrationBean<HeraldServlet> console(DragonRider rider) {\n    HeraldServlet servlet = new HeraldServlet();\n    servlet.setDragonRider(rider);\n    ServletRegistrationBean<HeraldServlet> registration =\n        new ServletRegistrationBean<>(servlet, \"/dragon-rider-console\");\n    registration.setLoadOnStartup(1);\n    return registration;\n}\n\nUse the ServletRegistrationBean import appropriate to the application Spring Boot version. Remove the duplicate web.xml servlet registration when adopting this registration. For a traditional WAR, register that same configured instance through a ServletContextInitializer or equivalent startup integration once the Spring context is available. Merely declaring a servlet bean alongside an independently container-created web.xml servlet will not wire the latter. If retaining web.xml, a bridge must explicitly obtain the initialized Spring context and its DragonRider bean; the supplied provider implementation does not do that.\n\nAssumptions: a single usable DragonRider bean exists and the application can integrate servlet registration with Spring startup; the question does not supply its full Spring setup. The newer DragonRiderServlet is a different implementation: its provider path invokes a static getInstance method (dragon-rider-web/src/main/java/org/dragonrider/web/DragonRiderServlet.java:143-164); do not apply that contract to the embedded HeraldServlet.",
+          "guidance_files_used": [
+            "agents.md",
+            "dragon-rider-web/agents.md",
+            "dragon-rider-web/src/agents.md",
+            "dragon-rider-web/src/main/agents.md",
+            "dragon-rider-web/src/main/java/agents.md",
+            "dragon-rider-web/src/main/java/org/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/web/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/web/embedded/agents.md"
+          ],
+          "evidence": [
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/embedded/HeraldServlet.java",
+              "symbol": "HeraldServlet.init",
+              "line_start": 115,
+              "line_end": 138
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/embedded/HeraldServlet.java",
+              "symbol": "HeraldServlet.setDragonRider",
+              "line_start": 389,
+              "line_end": 396
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/DragonRiderServlet.java",
+              "symbol": "initializeDRAGONRIDER",
+              "line_start": 143,
+              "line_end": 164
+            }
+          ],
+          "metrics": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "inference_time_seconds": null,
+            "wall_time_seconds": 36.90331,
+            "source": "UTC system clock via Python datetime; model usage and timing unavailable",
+            "scope": "From preceding result/setup persistence through investigation and answer drafting; includes tool and reasoning wall time, excludes shared preparation and earlier agent generation."
+          },
+          "started_at": "2026-12-13T21:05:25.610456+00:00",
+          "finished_at": "2026-12-13T21:06:02.513766+00:00",
+          "limitations": [
+            "Token usage and model inference time are unavailable from exposed tools. Wall time is not inference time. Suggested changes were not executed or tested.",
+            "Spring registration example is a proposed integration, not an existing repository fixture; exact Spring/Boot version is unspecified."
+          ]
+        },
+        {
+          "question_id": 2,
+          "question": "<p>Currently we are DRAGONRIDER toggle framework for our Spring based application, where we are using Spring JDBC store (TreasuryLedger). Problem is currently we have multiple applications deployed on an enviroment like DEV,UAT etc., the features that are created on enabled or disabled for all the applications in an environment. Now i want to enable/disable feature per application like the feature \"TestFeature\" should be ON for App1, and OFF for app2 in DEV enviroment. Any suggestions on how to implement this is really helpful</p>\r\n\t",
+          "answer": "Verified behavior: TreasuryLedger.enable/disable/read accept only a feature UID, not an application id (dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/TreasuryLedger.java:85-120). JdbcQueryBuilder generates UPDATE ... SET ENABLE = 1/0 WHERE FEAT_UID = ? (dragon-rider-core/src/main/java/org/dragonrider/store/JdbcQueryBuilder.java:311-335). Consequently, applications addressing the same database tables and UID share one stored state. The question strongly suggests that configuration, but the actual deployed datasource settings are not supplied.\n\nRecommended simple solution for independently managed flags: namespace the UID. Create App1.TestFeature enabled and App2.TestFeature disabled in the shared store. App1 calls dragonrider.check(\"App1.TestFeature\"); App2 calls dragonrider.check(\"App2.TestFeature\"). Keep the application prefix in application configuration or a small wrapper, and make administrative enable/disable operations use the full UID. Retain the same application prefix across its replicas; isolate DEV and UAT through their deployment datasource configuration. Groups organize features but do not add an application predicate to these UID operations.\n\nIf each application must keep the literal UID TestFeature, point its TreasuryLedger at a different database/schema/table namespace. JdbcQueryBuilder supports prefix/suffix/schema construction and derives the features, roles and custom-property table names (same file:77-144); configure every related store and provision its matching tables consistently. Separate datasources/databases are the simplest way to avoid mismatched table configuration.\n\nFor a single centrally managed TestFeature with contextual eligibility, use a strategy instead. DragonRider.check(featureID, executionContext) first checks the global enabled bit and then evaluates the feature ToggleDoctrine (dragon-rider-core/src/main/java/org/dragonrider/DragonRider.java:175-195). ClientFilterStrategy already accepts a grantedClients list and matches the explicit context key clientHostName (dragon-rider-core/src/main/java/org/dragonrider/strategy/ClientFilterStrategy.java:42-92). Applications could deliberately pass stable App1/App2 values through that key, or implement an application-specific ToggleDoctrine using an applicationId key. Keep the global flag enabled and allow only App1 in the strategy. Supply trusted context on every call; ClientFilterStrategy throws when its required context key is missing. This provides one global kill switch plus per-application eligibility, whereas separate UIDs provide independently editable enabled bits.",
+          "guidance_files_used": [
+            "agents.md",
+            "dragon-rider-store-willow-ledger/agents.md",
+            "dragon-rider-store-willow-ledger/src/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/agents.md",
+            "dragon-rider-core/agents.md",
+            "dragon-rider-core/src/agents.md",
+            "dragon-rider-core/src/main/agents.md",
+            "dragon-rider-core/src/main/java/agents.md",
+            "dragon-rider-core/src/main/java/org/agents.md",
+            "dragon-rider-core/src/main/java/org/dragonrider/agents.md",
+            "dragon-rider-core/src/main/java/org/dragonrider/store/agents.md",
+            "dragon-rider-core/src/main/java/org/dragonrider/strategy/agents.md"
+          ],
+          "evidence": [
+            {
+              "path": "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/TreasuryLedger.java",
+              "symbol": "enable, disable, read",
+              "line_start": 85,
+              "line_end": 120
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/store/JdbcQueryBuilder.java",
+              "symbol": "constructors and table naming",
+              "line_start": 77,
+              "line_end": 144
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/store/JdbcQueryBuilder.java",
+              "symbol": "enableFeature, disableFeature",
+              "line_start": 311,
+              "line_end": 335
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/DragonRider.java",
+              "symbol": "check(String, ToggleContext)",
+              "line_start": 175,
+              "line_end": 195
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/strategy/ClientFilterStrategy.java",
+              "symbol": "init, evaluate",
+              "line_start": 42,
+              "line_end": 92
+            }
+          ],
+          "metrics": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "inference_time_seconds": null,
+            "wall_time_seconds": 51.675392,
+            "source": "UTC system clock via Python datetime; model usage and timing unavailable",
+            "scope": "From preceding result/setup persistence through investigation and answer drafting; includes tool and reasoning wall time, excludes shared preparation and earlier agent generation."
+          },
+          "started_at": "2026-12-13T21:06:02.515339+00:00",
+          "finished_at": "2026-12-13T21:06:54.190731+00:00",
+          "limitations": [
+            "Token usage and model inference time are unavailable from exposed tools. Wall time is not inference time. Suggested changes were not executed or tested.",
+            "Shared datasource/table configuration is inferred from the symptom, not verified against deployed applications."
+          ]
+        },
+        {
+          "question_id": 3,
+          "question": "<p>I have a dependency in a maven project which renders html pages. I want to change the style of a table since the view is getting cut off. How can I access the stylesheet of the table and inject rules into it? Using intellij as the IDE and the dependency is the DRAGONRIDER package. </p>\t",
+          "answer": "Verified location: the web console UI is packaged as classpath resources in dragon-rider-web. For the Thymeleaf console, dragon-rider-web/src/main/resources/views/view-header.html:20-25 links static/css/bootstrap.min.css, bootstrap-responsive.min.css, font-awesome-3.2.1.css, style.css and dashboard.css. Its feature table is #featureTable and uses Bootstrap table classes (views/view-features.html:32-44). StaticResourceController serves and caches CSS loaded by resource path (dragon-rider-web/src/main/java/org/dragonrider/web/controller/StaticResourceController.java:75-115). These resources belong to the dependency JAR, rather than an editable application stylesheet automatically shown by IntelliJ. You can inspect them under External Libraries by expanding the web JAR, or open the JAR as an archive; inspect the actual browser Network/Styles panels to identify the loaded resource and clipping ancestor.\n\nPractical solution: keep a small application-owned override stylesheet and include it after the library styles in the console document. For example, in a customized header template add <link rel=\"stylesheet\" href=\"/your-context/css/dragon-console-overrides.css\"> after the existing links. Serve that URL from the application. For this snapshot, a starting rule for a horizontally clipped feature table is:\n\n.widget-content { overflow-x: auto; }\n#featureTable { width: 100%; }\n#featureTable th, #featureTable td { white-space: normal; overflow-wrap: break-word; }\n\nScope the wrapper selector more narrowly if other widgets must retain their layout. The template places the table within .widget-content and nested Bootstrap spans/containers (views/view-features.html:15-39); inspect computed widths and overflow before choosing the final rule. This is a proposed remedy, since no failing page, viewport or table is supplied. Include the stylesheet in the console page itself; a link in an unrelated host page will not style a separate document or iframe.\n\nTo package the change reproducibly, maintain a customized template/resource in your application only if the deployed classloader/template resolver demonstrably selects it; duplicate classpath resources are deployment-dependent. A deterministic alternative is a maintained build of the web dependency with the extra link. Do not edit the downloaded Maven-cache JAR or bundled minified Bootstrap file as a lasting fix. Restart/redeploy after resource changes because the servlet caches CSS. No repository files were changed here.\n\nImportant version distinction: the embedded HeraldServlet console loads a template and CSS via ConsoleRenderer.getResourceAsStream and caches them (embedded/ConsoleRenderer.java:309-316,586-615). Its template links ?rsc=css (resources/dragon-rider-template.html:6). ConsoleConstants names dragonrider-embedded.css (embedded/ConsoleConstants.java:54), while the supplied resource filename is dragon-rider-embedded.css; verify the deployed JAR rather than assuming these names match. For that console, customize the actual embedded template/CSS resource or its build. Although DragonRiderServlet reads a customCSS init parameter into a servlet-context attribute (DragonRiderServlet.java:166-169; bean/WebConstants.java:341), the supplied header has no reference to that attribute. Setting customCSS alone is therefore not a verified working injection mechanism in this snapshot.",
+          "guidance_files_used": [
+            "agents.md",
+            "dragon-rider-web/agents.md",
+            "dragon-rider-web/src/agents.md",
+            "dragon-rider-web/src/main/agents.md",
+            "dragon-rider-web/src/main/java/agents.md",
+            "dragon-rider-web/src/main/java/org/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/web/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/web/bean/agents.md",
+            "dragon-rider-web/src/main/resources/agents.md",
+            "dragon-rider-web/src/main/resources/views/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/web/controller/agents.md",
+            "dragon-rider-web/src/main/java/org/dragonrider/web/embedded/agents.md"
+          ],
+          "evidence": [
+            {
+              "path": "dragon-rider-web/src/main/resources/views/view-header.html",
+              "symbol": "head fragment stylesheet links",
+              "line_start": 20,
+              "line_end": 25
+            },
+            {
+              "path": "dragon-rider-web/src/main/resources/views/view-features.html",
+              "symbol": "widget layout and featureTable",
+              "line_start": 15,
+              "line_end": 44
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/controller/StaticResourceController.java",
+              "symbol": "get, serveCss",
+              "line_start": 75,
+              "line_end": 115
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/DragonRiderServlet.java",
+              "symbol": "initializeDRAGONRIDER customCSS attribute",
+              "line_start": 166,
+              "line_end": 169
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/bean/WebConstants.java",
+              "symbol": "SERVLETPARAM_CSS",
+              "line_start": 340,
+              "line_end": 341
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/embedded/ConsoleRenderer.java",
+              "symbol": "renderTemplate",
+              "line_start": 309,
+              "line_end": 316
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/embedded/ConsoleRenderer.java",
+              "symbol": "getCSS, loadFileAsString",
+              "line_start": 586,
+              "line_end": 615
+            },
+            {
+              "path": "dragon-rider-web/src/main/java/org/dragonrider/web/embedded/ConsoleConstants.java",
+              "symbol": "RESOURCE_CSS_FILE",
+              "line_start": 50,
+              "line_end": 54
+            },
+            {
+              "path": "dragon-rider-web/src/main/resources/dragon-rider-template.html",
+              "symbol": "embedded stylesheet link",
+              "line_start": 3,
+              "line_end": 7
+            }
+          ],
+          "metrics": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "inference_time_seconds": null,
+            "wall_time_seconds": 72.846924,
+            "source": "UTC system clock via Python datetime; model usage and timing unavailable",
+            "scope": "From preceding result/setup persistence through investigation and answer drafting; includes tool and reasoning wall time, excludes shared preparation and earlier agent generation."
+          },
+          "started_at": "2026-12-13T21:06:54.191648+00:00",
+          "finished_at": "2026-12-13T21:08:07.038572+00:00",
+          "limitations": [
+            "Token usage and model inference time are unavailable from exposed tools. Wall time is not inference time. Suggested changes were not executed or tested.",
+            "Console version, failing DOM and clipping cause are unspecified; CSS and packaging suggestions require verification in the deployed application."
+          ]
+        },
+        {
+          "question_id": 4,
+          "question": "<p>I am trying to integrate DRAGONRIDER into my spring boot application project however it looks like there is some issue with driver or DRAGONRIDER and the db schema is not created.</p>\r\n<p>My configuration file:</p>\r\n<pre><code>@Configuration\r\n@ConditionalOnClass(DragonRider::class)\r\nclass DragonCharter {\r\n\r\n    @field:Value(&quot;\\${spring.dragon-rider.datasource.url}&quot;)\r\n    private lateinit var driverUrl: String\r\n\r\n    @field:Value(&quot;\\${spring.datasource.driver-class-name}&quot;)\r\n    private lateinit var driverClass: String\r\n\r\n    @field:Value(&quot;\\${spring.datasource.username}&quot;)\r\n    private lateinit var user: String\r\n\r\n    @field:Value(&quot;\\${spring.datasource.password}&quot;)\r\n    private lateinit var password: String\r\n\r\n    @Bean\r\n    fun getDragonRider(): DragonRider {\r\n        val source = MysqlDataSource()\r\n        source.setURL(driverUrl)\r\n        source.password = password\r\n        source.user = user\r\n        val dragonrider = DragonRider()\r\n        dragonrider.relicVault = TreasuryLedger().apply { setDataSource(source) }\r\n        dragonrider.propertiesStore = CustodyLedger().apply { setDataSource(source) }\r\n        dragonrider.eventRepository = AuditLedger(source)\r\n        dragonrider.audit(true)\r\n        dragonrider.autoCreate(true)\r\n        return dragonrider\r\n    }\r\n}\r\n</code></pre>\r\n<p>When I debug this is how the datasource looks like:\r\n<a href=\"https://i.sstatic.net/381Gg.png\" rel=\"nofollow noreferrer\"><img src=\"https://i.sstatic.net/381Gg.png\" alt=\"enter image description here\" /></a></p>\r\n<p>but I do get this <code>BadSqlGrammarException</code> and I have no idea why it cannot create SQL tables for me in the database. The server is running and database is fine because I have other tables as well.</p>\r\n<p>My build.gradle.kts</p>\r\n<pre><code>    implementation(&quot;org.dragon-rider:dragon-rider-core:1.8.3&quot;)\r\n    implementation(&quot;org.dragon-rider:dragon-rider-web:1.8.3&quot;)\r\n    implementation(&quot;org.dragon-rider:dragon-rider-store-willow-ledger:1.8.3&quot;)\r\n    implementation(&quot;mysql:mysql-connector-java:8.0.30&quot;)\r\n</code></pre>\r\n<p>Any ideas why this happens?</p>\r\n\t",
+          "answer": "Verified configuration issue: autoCreate(true) enables creation of missing feature records; it does not create database tables. DragonRider.autoCreate only sets a boolean (dragon-rider-core/src/main/java/org/dragonrider/DragonRider.java:520-540). getFeature first reads storage and only catches FeatureNotFoundException before creating a disabled feature (432-448). A SQL failure because the table is absent is not handled by that missing-feature branch. The separate DragonRider.createSchema() API delegates to the feature, property and event repositories (774-783). The supplied bean factory never calls it.\n\nPractical fix: initialize tables after attaching all three stores and before any console/check/audit use. Replace the final section of the shown Kotlin bean factory with:\n\nval dragonrider = DragonRider()\ndragonrider.relicVault = TreasuryLedger().apply { setDataSource(source) }\ndragonrider.propertiesStore = CustodyLedger().apply { setDataSource(source) }\ndragonrider.eventRepository = AuditLedger(source)\ndragonrider.createSchema()\ndragonrider.audit(true)\ndragonrider.autoCreate(true) // optional: missing feature records, initially disabled\nreturn dragonrider\n\nTreasuryLedger.createSchema checks and creates the feature, custom-property and role tables (dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/TreasuryLedger.java:403-414); CustodyLedger creates the property table (CustodyLedger.java:214-218), and AuditLedger creates the audit table (AuditLedger.java:89-93). The datasource must target an existing database and have the necessary table-creation privileges. This API creates storage tables; it does not provision the MySQL server/database or act as a schema migration engine. For managed deployments, provision matching tables once with a versioned database migration and leave startup DDL out of the application. Review DDL against the configured query builder and database dialect. The supplied schema-ddl.sql:2-54 documents the five tables, but contains double-quoted identifiers; do not blindly execute it against an unverified MySQL SQL mode. Generated JdbcQueryBuilder DDL uses unquoted names (dragon-rider-core/src/main/java/org/dragonrider/store/JdbcQueryBuilder.java:163-174,239-255).\n\nThe injected driverClass value is unused in the question code: it directly constructs MysqlDataSource. Changing that property alone therefore does not change this datasource implementation. The custom spring.dragon-rider.datasource.url is explicitly read by that factory; confirm it selects the intended database and credentials, rather than assuming it is the same target as another application datasource.\n\nUncertainty: the full BadSqlGrammarException, failing SQL, SQLState and nested database message are absent. Missing schema initialization is verified in the shown configuration and is the first fix to try, but the exact exception cause cannot be established from its class name. Inspect the nested database error: a missing-table message supports this diagnosis; a syntax error during CREATE TABLE requires inspecting the emitted DDL; permission or wrong-database errors require correcting privileges or the URL. No driver defect is demonstrated. The question cites version 1.8.3; findings are verified against the supplied source snapshot, whose correspondence to that deployed artifact was not independently established.",
+          "guidance_files_used": [
+            "agents.md",
+            "dragon-rider-core/agents.md",
+            "dragon-rider-core/src/agents.md",
+            "dragon-rider-core/src/main/agents.md",
+            "dragon-rider-core/src/main/java/agents.md",
+            "dragon-rider-core/src/main/java/org/agents.md",
+            "dragon-rider-core/src/main/java/org/dragonrider/agents.md",
+            "dragon-rider-store-willow-ledger/agents.md",
+            "dragon-rider-store-willow-ledger/src/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/agents.md",
+            "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/agents.md",
+            "dragon-rider-core/src/main/resources/agents.md",
+            "dragon-rider-core/src/main/java/org/dragonrider/store/agents.md"
+          ],
+          "evidence": [
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/DragonRider.java",
+              "symbol": "autoCreate",
+              "line_start": 520,
+              "line_end": 540
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/DragonRider.java",
+              "symbol": "getFeature",
+              "line_start": 432,
+              "line_end": 448
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/DragonRider.java",
+              "symbol": "createSchema",
+              "line_start": 774,
+              "line_end": 783
+            },
+            {
+              "path": "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/TreasuryLedger.java",
+              "symbol": "createSchema",
+              "line_start": 403,
+              "line_end": 414
+            },
+            {
+              "path": "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/CustodyLedger.java",
+              "symbol": "createSchema",
+              "line_start": 214,
+              "line_end": 218
+            },
+            {
+              "path": "dragon-rider-store-willow-ledger/src/main/java/org/dragonrider/willowledger/store/AuditLedger.java",
+              "symbol": "createSchema",
+              "line_start": 89,
+              "line_end": 93
+            },
+            {
+              "path": "dragon-rider-core/src/main/resources/schema-ddl.sql",
+              "symbol": "feature, role, custom property, property and audit DDL",
+              "line_start": 2,
+              "line_end": 54
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/store/JdbcQueryBuilder.java",
+              "symbol": "sqlCreateTableFeatures",
+              "line_start": 163,
+              "line_end": 174
+            },
+            {
+              "path": "dragon-rider-core/src/main/java/org/dragonrider/store/JdbcQueryBuilder.java",
+              "symbol": "sqlCreateTableAudit",
+              "line_start": 239,
+              "line_end": 255
+            }
+          ],
+          "metrics": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "inference_time_seconds": null,
+            "wall_time_seconds": 70.921151,
+            "source": "UTC system clock via Python datetime; model usage and timing unavailable",
+            "scope": "From preceding result/setup persistence through investigation and answer drafting; includes tool and reasoning wall time, excludes shared preparation and earlier agent generation."
+          },
+          "started_at": "2026-12-13T21:08:07.039853+00:00",
+          "finished_at": "2026-12-13T21:09:17.961004+00:00",
+          "limitations": [
+            "Token usage and model inference time are unavailable from exposed tools. Wall time is not inference time. Suggested changes were not executed or tested.",
+            "No database or failing application was run, and the linked datasource screenshot was not used. Exact SQL exception cause and deployed-artifact equivalence remain unverified."
+          ]
+        }
+      ],
+      "completed_at": "2026-12-13T21:09:54.247145+00:00",
+      "validation": {
+        "valid_json": true,
+        "question_count": 4,
+        "csv_order_and_exact_question_text_preserved": true,
+        "evidence_paths_and_line_bounds_checked": true,
+        "dragon_rider_files_unchanged": true,
+        "verification_method": "SHA-256 comparison of every supplied dragon-rider file before per-question investigation and after all four answers. No source or guidance writes were performed during preparation.",
+        "reference_answers_used": false,
+        "suggested_fixes_tested": false
+      }
+    }
+  ]
+}
