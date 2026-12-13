@@ -61,3 +61,31 @@
 ## Task 3
 - Awarded: 2b
 - Commentary: the skill should enable you to achieve similar results with less effort - less complicated prompts, less/same human interactions, from your report this was achieved; the shortcomings of the output can be ammended by refining the skill; the potential drop of human understanding is a valid concern - any simplification might lead to human's 'deskilling'; the question is whether the task of creating ADR is meant to lead to the ADR or human's understanding - and answer may depend on circumstances; the skill itself looks good, great that you included the Review and Revise section; furthermore, you can also enable quality control gates with runnable code; YAML is a nice touch; the habit of storing completed (complex) tasks/sessions as skills and reusing them can help you create your own personal toolbox you can rely on
+
+# Week 06 Implementation
+- Awarded: 3.25b out of 5b
+- Commentary: Breakdown below
+
+## Task 1
+- Awarded: 0.5b
+- Commentary: CLI commands are the most reasonable option here, so nice; nice touch about .git cleanup
+
+## Task 2
+- Awarded: 0.75b
+- Commentary: great that you make use of AST for source codes, and also that you are mindful about specific language constructs (nested functions, decorators, ...); note that non-code files can also be useful and should be included as well
+
+## Task 3
+- Awarded: 1.5b
+- Commentary: cool that you used an embedder model - exactly what we'd want to see here; for storage, a vector database would have let you to try something new
+
+## Task 4
+- Awarded: 0.5b
+- Commentary: cosine for vector similarity is the default, but usually also the best, so nice
+
+## Task 5
+- Awarded: 0b
+- Commentary: nothing submitted
+
+## Bonus 1
+- Awarded: 0b
+- Commentary: nothing submitted
